@@ -72,6 +72,7 @@ test('query preserves pending, success and terminal failure independently', asyn
 		[
 			{
 				id: 'task-1',
+				finished_at: 1700000000,
 				response: { success: true, data: [{ audio_url: 'https://example.com/music.mp3' }] },
 			},
 			'succeeded',
@@ -119,6 +120,7 @@ test('batch query returns paired items and handles an empty result', async () =>
 					{ id: 'one' },
 					{
 						id: 'two',
+						finished_at: 1700000000,
 						response: { success: true, data: [{ audio_url: 'https://example.com/music.mp3' }] },
 					},
 				],
@@ -174,6 +176,55 @@ test('raw output preserves the service response', async () => {
 		response,
 	]);
 	assert.deepEqual((await new Suno().execute.call(ctx))[0][0].json, response);
+});
+
+test('unfinished previews stay processing and completed audio or lyrics keep their data', () => {
+	const data = [{ audio_url: 'https://example.com/preview.mp3' }];
+	for (const finished_at of [undefined, null, '1700000000', NaN, Infinity]) {
+		const result = taskResult({ id: 'task-1', finished_at, response: { success: true, data } });
+		assert.equal(result.status, 'processing');
+		assert.equal(result.finished, false);
+		assert.equal(result.successful, null);
+		assert.equal(result.data, null);
+	}
+	const active = taskResult({
+		id: 'task-1', finished_at: 1700000000, status: 'running', response: { success: true, data },
+	});
+	assert.equal(active.status, 'processing');
+	assert.equal(active.data, null);
+	for (const finalData of [data, { text: 'Lyrics result' }]) {
+		const result = taskResult({ id: 'task-1', finished_at: 1700000000, response: { success: true, data: finalData } });
+		assert.equal(result.status, 'succeeded');
+		assert.equal(result.finished, true);
+		assert.deepEqual(result.data, finalData);
+	}
+});
+
+test('single and batch queries reject different outer or response task IDs', async () => {
+	for (const simplify of [true, false]) {
+		for (const response of [
+			{ id: 'other', response: { task_id: 'other' } },
+			{ id: 'expected', response: { task_id: 'other' } },
+		]) {
+			const ctx = context({ resource: 'task', operation: 'get', taskId: 'expected', simplify }, [response]);
+			await assert.rejects(new Suno().execute.call(ctx), /different task ID/);
+			assert.equal(ctx.calls.length, 1);
+		}
+	}
+	const batch = context({ resource: 'task', operation: 'getMany', taskIds: 'one,two' }, [
+		{ items: [{ id: 'one' }, { id: 'other' }] },
+	]);
+	await assert.rejects(new Suno().execute.call(batch), /different task ID/);
+	const reordered = context({ resource: 'task', operation: 'getMany', taskIds: 'one,two,three' }, [
+		{ items: [{ id: 'three' }, { id: 'one' }] },
+	]);
+	const [items] = await new Suno().execute.call(reordered);
+	assert.deepEqual(items.map((item) => item.json.taskId), ['three', 'one']);
+	const uuid = 'abcdef12-3456-7890-abcd-ef1234567890';
+	const mixedCase = context({ resource: 'task', operation: 'get', taskId: uuid.toUpperCase() }, [
+		{ id: uuid, response: { task_id: uuid.toUpperCase() } },
+	]);
+	assert.equal((await new Suno().execute.call(mixedCase))[0][0].json.taskId, uuid);
 });
 
 test('credential uses password storage, Bearer auth and a query-only test', () => {

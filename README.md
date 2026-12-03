@@ -77,6 +77,7 @@ With **Simplify** enabled:
 - Create returns `taskId`, `status: "submitted"`, `finished: false`, `successful: null`, and `traceId`.
 - Task Get returns `taskId`, `status` (`processing`, `succeeded`, or `failed`), `finished`, `successful`, `data`, `error`, and `traceId`.
 - Audio URLs are typically in `data[].audio_url`.
+- An unfinished task remains `processing` and does not expose preview data as a final result. Returned task IDs must match the requested IDs; a mismatch fails the query.
 
 Disable **Simplify** to receive the raw API response. A submission acknowledgment is not a completed generation.
 

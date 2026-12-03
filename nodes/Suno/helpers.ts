@@ -12,23 +12,43 @@ export function object(value: unknown): IDataObject {
 		: {};
 }
 
+export function sameTaskId(left: string, right: string): boolean {
+	const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+	return uuid.test(left) && uuid.test(right)
+		? left.toLowerCase() === right.toLowerCase()
+		: left === right;
+}
+
 export function taskResult(record: IDataObject): IDataObject {
 	const response = object(record.response);
-	const state = String(record.state ?? record.status ?? '').toLowerCase();
+	const states = [record.state, record.status, response.state, response.status]
+		.filter((state): state is string => typeof state === 'string' && state.length > 0)
+		.map((state) => state.toLowerCase());
+	const active = states.some((state) =>
+		['pending', 'queued', 'running', 'processing', 'in_progress', 'submitted'].includes(state),
+	);
+	const error = response.error ?? record.error;
+	const hasError =
+		error !== null && typeof error === 'object' ? Object.keys(error).length > 0 : Boolean(error);
 	const failed =
 		response.success === false ||
 		record.success === false ||
-		['failed', 'error', 'cancelled', 'canceled'].includes(state);
+		hasError ||
+		states.some((state) => ['failed', 'error', 'cancelled', 'canceled'].includes(state));
+	const hasFinishedAt =
+		typeof record.finished_at === 'number' && Number.isFinite(record.finished_at);
 	const complete =
 		!failed &&
+		!active &&
+		hasFinishedAt &&
 		(response.success === true ||
-			['succeeded', 'success', 'completed', 'complete'].includes(state));
+			states.some((state) => ['succeeded', 'success', 'completed', 'complete'].includes(state)));
 	return {
 		taskId: record.id ?? record.task_id ?? '',
 		status: failed ? 'failed' : complete ? 'succeeded' : 'processing',
 		finished: failed || complete,
 		successful: failed ? false : complete ? true : null,
-		data: response.data ?? null,
+		data: complete ? (response.data ?? null) : null,
 		error: response.error ?? record.error ?? null,
 		traceId: record.trace_id ?? response.trace_id ?? null,
 	};

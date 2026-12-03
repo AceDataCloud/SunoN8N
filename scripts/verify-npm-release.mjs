@@ -2,25 +2,29 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import readmePolicy from './release-readme-policy.cjs';
 
 const source = JSON.parse(await readFile('package.json', 'utf8'));
 const version = process.env.PACKAGE_VERSION || source.version;
 assert.match(version, /^\d+\.\d+\.\d+$/);
 // Pull requests also verify the already published package before the rename.
-const introduced = [0, 1, 4];
-const parts = version.split('.').map(Number);
-const firstDifference = parts.findIndex((part, index) => part !== introduced[index]);
-const hasShortName = firstDifference < 0 || parts[firstDifference] > introduced[firstDifference];
+const hasShortName = readmePolicy.versionAtLeast(version, [0, 1, 4]);
 const expectedDisplayName = hasShortName ? "Suno" : "Suno by Ace Data Cloud";
 const directory = 'artifacts/published';
 await mkdir(directory, { recursive: true });
 async function get(url) {
-	const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+	const response = await fetch(url, {
+		signal: AbortSignal.timeout(30000),
+		headers: { 'cache-control': 'no-cache' },
+	});
 	assert.ok(response.ok, `GET ${url}: HTTP ${response.status}`);
 	return response;
 }
-const registryUrl = `https://registry.npmjs.org/${encodeURIComponent(source.name)}/${version}`;
-const metadata = await (await get(registryUrl)).json();
+// A per-version URL may retain a cached 404 after npm accepts a publish.
+const registryUrl = `https://registry.npmjs.org/${encodeURIComponent(source.name).replace(/^%40/, '@')}`;
+const packument = await (await get(registryUrl)).json();
+const metadata = packument.versions?.[version];
+assert.ok(metadata, `${source.name}@${version} is missing from the npm package index`);
 assert.equal(metadata.name, source.name);
 assert.equal(metadata.version, version);
 assert.equal(new URL(metadata.dist.tarball).origin, 'https://registry.npmjs.org');
@@ -55,7 +59,7 @@ const discovery = manifest.n8n.nodes.map((path) => {
 });
 const readme = read('README.md');
 for (const text of [
-	'Initialize General Application',
+	...readmePolicy.expectedKeyGuide(version),
 	'Manage Keys',
 	'Allowed APIs',
 	'utm_source=opensource',
@@ -69,9 +73,7 @@ const receipt = {
 	name: source.name,
 	version,
 	registryUrl,
-	latest: (
-		await (await get(`https://registry.npmjs.org/${encodeURIComponent(source.name)}/latest`)).json()
-	).version,
+	latest: packument['dist-tags']?.latest,
 	tarballUrl: metadata.dist.tarball,
 	npmIntegrity: metadata.dist.integrity,
 	actualIntegrity: integrity,

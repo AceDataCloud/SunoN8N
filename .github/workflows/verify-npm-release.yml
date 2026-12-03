@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/verify-npm-release.yml'
       - 'scripts/verify-npm-release.mjs'
+      - 'scripts/release-readme-policy.cjs'
       - 'scripts/smoke-published.sh'
   workflow_dispatch:
     inputs:
