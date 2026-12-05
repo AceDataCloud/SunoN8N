@@ -48,6 +48,107 @@ const create = {
 	simplify: true,
 };
 
+const style = { resource: 'style', operation: 'enhance', prompt: ' Folk with brushed drums ' };
+const vox = {
+	resource: 'vox',
+	operation: 'extract',
+	audioId: 'owned-suno-audio',
+	vocalStart: 10.125,
+	vocalEnd: 22.5,
+};
+
+test('style passes only a prompt and returns optimized style text or raw data', async () => {
+	const response = {
+		success: true,
+		data: { upsampled_tags: 'Warm acoustic guitars and gently brushed drums' },
+		task_id: 'style-task',
+		trace_id: 'style-trace',
+	};
+	for (const simplify of [true, false]) {
+		const ctx = context({ ...style, simplify }, [response]);
+		const [[item]] = await new Suno().execute.call(ctx);
+		assert.equal(ctx.calls.length, 1);
+		assert.equal(ctx.calls[0].url, 'https://api.acedata.cloud/suno/style');
+		assert.deepEqual(ctx.calls[0].body, { prompt: 'Folk with brushed drums' });
+		assert.equal(ctx.calls[0].timeout, 120000);
+		assert.deepEqual(
+			item.json,
+			simplify
+				? {
+						style: response.data.upsampled_tags,
+						taskId: 'style-task',
+						traceId: 'style-trace',
+					}
+				: response,
+		);
+	}
+});
+
+test('style treats a blank prompt as invalid and does not accept unrelated response data', async () => {
+	const blank = context({ ...style, prompt: '   ' }, []);
+	await assert.rejects(new Suno().execute.call(blank), /Prompt is required/);
+	assert.equal(blank.calls.length, 0);
+	const malformed = context(style, [
+		{ success: true, data: [{ file_url: 'https://example.invalid/unrelated' }] },
+	]);
+	await assert.rejects(new Suno().execute.call(malformed), /did not return an optimized style/);
+	assert.equal(malformed.calls.length, 1);
+});
+
+test('vox submits once and the original task lookup preserves a completed vocal URL', async () => {
+	const ctx = context({ ...vox, options: { callbackUrl: 'https://example.invalid/vox' } }, [
+		{ success: true, task_id: 'vox-task', trace_id: 'vox-trace' },
+	]);
+	const [[submit]] = await new Suno().execute.call(ctx);
+	assert.equal(ctx.calls.length, 1);
+	assert.equal(ctx.calls[0].url, 'https://api.acedata.cloud/suno/vox');
+	assert.deepEqual(ctx.calls[0].body, {
+		audio_id: 'owned-suno-audio',
+		vocal_start: 10.125,
+		vocal_end: 22.5,
+		async: true,
+		callback_url: 'https://example.invalid/vox',
+	});
+	assert.deepEqual(submit.json, {
+		taskId: 'vox-task',
+		status: 'submitted',
+		finished: false,
+		successful: null,
+		traceId: 'vox-trace',
+	});
+	const track = { id: 'separate-vocal-id', vocal_audio_url: 'https://example.invalid/vocal.mp3' };
+	const lookup = context({ resource: 'task', operation: 'get', taskId: submit.json.taskId }, [
+		{
+			id: 'vox-task',
+			finished_at: 1700000000,
+			response: {
+				success: true,
+				task_id: 'vox-task',
+				data: track,
+			},
+		},
+	]);
+	const [[result]] = await new Suno().execute.call(lookup);
+	assert.deepEqual(lookup.calls[0].body, { action: 'retrieve', id: 'vox-task' });
+	assert.equal(result.json.status, 'succeeded');
+	assert.deepEqual(result.json.data, track);
+});
+
+test('vox rejects invalid ranges and callbacks before contacting the API', async () => {
+	for (const [parameters, expected] of [
+		[{ vocalStart: -1 }, /vocal range/],
+		[{ vocalEnd: 10.125 }, /vocal range/],
+		[{ vocalStart: 0, vocalEnd: 30 }, /vocal range/],
+		[{ vocalEnd: Number.POSITIVE_INFINITY }, /vocal range/],
+		[{ options: { callbackUrl: 'https://user@example.invalid/vox' } }, /callback URL/],
+		[{ options: { callbackUrl: 'file:///tmp/result' } }, /callback URL/],
+	]) {
+		const ctx = context({ ...vox, ...parameters }, []);
+		await assert.rejects(new Suno().execute.call(ctx), expected);
+		assert.equal(ctx.calls.length, 0);
+	}
+});
+
 test('create submits once asynchronously and preserves the selected model', async () => {
 	const ctx = context(create, [{ success: true, task_id: 'task-1', trace_id: 'trace-1' }]);
 	const [items] = await new Suno().execute.call(ctx);
@@ -188,12 +289,19 @@ test('unfinished previews stay processing and completed audio or lyrics keep the
 		assert.equal(result.data, null);
 	}
 	const active = taskResult({
-		id: 'task-1', finished_at: 1700000000, status: 'running', response: { success: true, data },
+		id: 'task-1',
+		finished_at: 1700000000,
+		status: 'running',
+		response: { success: true, data },
 	});
 	assert.equal(active.status, 'processing');
 	assert.equal(active.data, null);
 	for (const finalData of [data, { text: 'Lyrics result' }]) {
-		const result = taskResult({ id: 'task-1', finished_at: 1700000000, response: { success: true, data: finalData } });
+		const result = taskResult({
+			id: 'task-1',
+			finished_at: 1700000000,
+			response: { success: true, data: finalData },
+		});
 		assert.equal(result.status, 'succeeded');
 		assert.equal(result.finished, true);
 		assert.deepEqual(result.data, finalData);
@@ -206,7 +314,9 @@ test('single and batch queries reject different outer or response task IDs', asy
 			{ id: 'other', response: { task_id: 'other' } },
 			{ id: 'expected', response: { task_id: 'other' } },
 		]) {
-			const ctx = context({ resource: 'task', operation: 'get', taskId: 'expected', simplify }, [response]);
+			const ctx = context({ resource: 'task', operation: 'get', taskId: 'expected', simplify }, [
+				response,
+			]);
 			await assert.rejects(new Suno().execute.call(ctx), /different task ID/);
 			assert.equal(ctx.calls.length, 1);
 		}
@@ -219,7 +329,10 @@ test('single and batch queries reject different outer or response task IDs', asy
 		{ items: [{ id: 'three' }, { id: 'one' }] },
 	]);
 	const [items] = await new Suno().execute.call(reordered);
-	assert.deepEqual(items.map((item) => item.json.taskId), ['three', 'one']);
+	assert.deepEqual(
+		items.map((item) => item.json.taskId),
+		['three', 'one'],
+	);
 	const uuid = 'abcdef12-3456-7890-abcd-ef1234567890';
 	const mixedCase = context({ resource: 'task', operation: 'get', taskId: uuid.toUpperCase() }, [
 		{ id: uuid, response: { task_id: uuid.toUpperCase() } },
