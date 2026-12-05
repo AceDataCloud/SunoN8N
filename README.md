@@ -61,10 +61,20 @@ The token is stored in n8n's credential store and sent as a Bearer token only to
 | --- | --- | --- |
 | Audio | Create | Submits a generation task and returns its task ID |
 | Lyrics | Create | Generates lyrics from a prompt |
+| Style | Optimize | Returns an enhanced description for a song's Style field |
+| Vocal Segment | Extract | Submits an extraction from an existing Suno audio ID |
 | Task | Get | Returns a task's state and final result |
 | Task | Get Many | Queries up to 50 comma-separated task IDs |
 
 Audio creation supports a description or custom lyrics with a title and musical style, instrumental music, model selection, and optional vocal preferences.
+
+### Optimize a style or extract vocals
+
+- For **Style → Optimize**, enter a short style prompt. The node returns `style` with **Simplify** enabled or `data.upsampled_tags` with it disabled. Map this value to **Style** in **Audio → Create** with **Custom Lyrics** selected.
+- For **Vocal Segment → Extract**, provide an existing Suno audio ID you are authorized to use. Enter a non-negative start time and a later end time, less than 30 seconds apart. Use **Options → Callback URL** only if you have a public webhook ready to receive the result.
+- Save `taskId` from the extraction response. Use **Task → Get** with that same ID until it succeeds. The vocal URL is in `data.vocal_audio_url`. With **Simplify** disabled, use the original submission's `task_id` and read `response.data.vocal_audio_url` from the query.
+
+Style optimization and vocal extraction can incur separate charges. After a timeout, inspect your application history before retrying. Reuse the original task ID when it is available.
 
 ## Generate and wait for a result
 

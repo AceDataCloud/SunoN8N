@@ -71,6 +71,7 @@ export async function request(
 	credential: string,
 	endpoint: string,
 	body: IDataObject,
+	timeout = 60000,
 ): Promise<IDataObject> {
 	let result: unknown;
 	try {
@@ -79,7 +80,7 @@ export async function request(
 			url: `https://api.acedata.cloud${endpoint}`,
 			body,
 			json: true,
-			timeout: 60000,
+			timeout,
 		});
 	} catch (error) {
 		throw new NodeApiError(context.getNode(), error as JsonObject);

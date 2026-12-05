@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.8
+
+- Add synchronous Style → Optimize and asynchronous Vocal Segment → Extract.
+- Reuse Task → Get and Get Many to read the original extraction task and its final vocal audio URL.
+
+## 0.1.7
+
+- Require an actual completion time and the requested task ID before returning a successful task result.
+
 ## 0.1.6
 
 - Clarify how to create the first API key from the General application card.

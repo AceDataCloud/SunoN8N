@@ -1,7 +1,7 @@
 {
   "name": "@acedatacloud/n8n-nodes-suno",
-  "version": "0.1.7",
-  "description": "Create Suno music and lyrics, then retrieve the same task through Ace Data Cloud.",
+  "version": "0.1.8",
+  "description": "Create Suno music and lyrics, optimize styles, extract vocals, and retrieve tasks through Ace Data Cloud.",
   "license": "MIT",
   "homepage": "https://github.com/AceDataCloud/SunoN8N",
   "keywords": [

@@ -26,7 +26,8 @@ export class Suno implements INodeType {
 		group: ['transform'],
 		version: [1, 1.1],
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
-		description: 'Create Suno music and lyrics, then retrieve the same task through Ace Data Cloud',
+		description:
+			'Create Suno music and lyrics, optimize styles, extract vocals, and retrieve tasks',
 		defaults: { name: 'Suno' },
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
@@ -106,7 +107,10 @@ export class Suno implements INodeType {
 							!requestedIds.some((requested) => sameTaskId(requested, id)) ||
 							(resultId != null && (typeof resultId !== 'string' || !sameTaskId(id, resultId)))
 						)
-							throw new NodeOperationError(this.getNode(), 'The service returned a different task ID');
+							throw new NodeOperationError(
+								this.getNode(),
+								'The service returned a different task ID',
+							);
 					}
 					result.push(
 						...output(
@@ -115,6 +119,72 @@ export class Suno implements INodeType {
 							index,
 						),
 					);
+				} else if (resource === 'style' && operation === 'enhance') {
+					const prompt = requiredText(this.getNodeParameter('prompt', index), 'Prompt');
+					const response = await request(this, 'aceDataSunoApi', '/suno/style', { prompt }, 120000);
+					const style = object(response.data).upsampled_tags;
+					if (response.success !== true || typeof style !== 'string' || !style.trim()) {
+						throw new NodeOperationError(
+							this.getNode(),
+							'Suno did not return an optimized style. Check application history before retrying.',
+						);
+					}
+					const normalized = {
+						style,
+						taskId: response.task_id ?? null,
+						traceId: response.trace_id ?? null,
+					};
+					result.push(...output(this, [simplify ? normalized : response], index));
+				} else if (resource === 'vox' && operation === 'extract') {
+					const audioId = requiredText(this.getNodeParameter('audioId', index), 'Audio ID');
+					const start = this.getNodeParameter('vocalStart', index);
+					const end = this.getNodeParameter('vocalEnd', index);
+					if (
+						typeof start !== 'number' ||
+						!Number.isFinite(start) ||
+						start < 0 ||
+						typeof end !== 'number' ||
+						!Number.isFinite(end) ||
+						end <= start ||
+						end - start >= 30
+					) {
+						throw new NodeOperationError(
+							this.getNode(),
+							'Enter a non-negative vocal range shorter than 30 seconds, with the end after the start.',
+						);
+					}
+					const body: IDataObject = {
+						audio_id: audioId,
+						vocal_start: start,
+						vocal_end: end,
+						async: true,
+					};
+					const options = object(this.getNodeParameter('options', index, {}));
+					const callbackUrl = options.callbackUrl;
+					if (callbackUrl != null && callbackUrl !== '') {
+						const text = requiredText(callbackUrl, 'Callback URL');
+						let url: URL | undefined;
+						try {
+							url = new URL(text);
+						} catch {
+							// Give n8n users the same field error for invalid URLs and unsupported schemes.
+						}
+						if (
+							!url ||
+							!['http:', 'https:'].includes(url.protocol) ||
+							url.username ||
+							url.password
+						) {
+							throw new NodeOperationError(
+								this.getNode(),
+								'Enter an HTTP or HTTPS callback URL without embedded credentials.',
+							);
+						}
+						body.callback_url = text;
+					}
+					const response = await request(this, 'aceDataSunoApi', '/suno/vox', body);
+					const normalized = submissionResult(response);
+					result.push(...output(this, [simplify ? normalized : response], index));
 				} else {
 					if (operation !== 'create')
 						throw new NodeOperationError(this.getNode(), 'Select a supported operation');
