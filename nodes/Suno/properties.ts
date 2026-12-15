@@ -46,6 +46,14 @@ const audioModel: INodeProperties = {
 			name: 'chirp-v6-wild',
 			value: 'chirp-v6-wild',
 		},
+		{
+			name: 'chirp-v6.1',
+			value: 'chirp-v6.1',
+		},
+		{
+			name: 'chirp-v6.1-wild',
+			value: 'chirp-v6.1-wild',
+		},
 	],
 	description: 'The model to use. Availability and pricing depend on the selected model.',
 };

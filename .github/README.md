@@ -8,6 +8,8 @@ This package is maintained by **Ace Data Cloud** and connects to **AceDataCloud'
 
 Package: `@acedatacloud/n8n-nodes-suno` · License: MIT.
 
+In the Suno audio generation node, select **Model** and choose `chirp-v6.1` or `chirp-v6.1-wild`. Saved workflows keep their selected model.
+
 ## Installation
 
 On self-hosted n8n, open **Settings → Community Nodes → Install**, enter `@acedatacloud/n8n-nodes-suno`, and install. See [n8n's installation guide](https://docs.n8n.io/integrations/community-nodes/installation-and-management/).
